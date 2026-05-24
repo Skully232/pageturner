@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PageTurner — Read Aloud</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lato:wght@300;400;700&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root {
+    --bg: #0f0e0c;
+    --surface: #1a1814;
+    --surface2: #242118;
+    --border: #333028;
+    --gold: #c9a84c;
+    --gold2: #e8c97a;
+    --cream: #f0e8d8;
+    --text: #d4c9b0;
+    --text-dim: #7a7060;
+    --green: #27ae60;
+    --radius: 12px;
+
+    /* Genre highlight vars — default (classic) */
+    --hl-bg: rgba(201,168,76,0.15);
+    --hl-border: #c9a84c;
+    --hl-text: #f0e8d8;
+    --hl-glow: rgba(201,168,76,0.25);
+    --hl-shadow: none;
+    --viewer-bg: #1a1814;
+    --viewer-vignette: transparent;
+  }
+
+  /* ── Genre: Dark Romance ── */
+  body.genre-romance {
+    --hl-bg: rgba(160,30,80,0.22);
+    --hl-border: #c0446a;
+    --hl-text: #ffd6e7;
+    --hl-glow: rgba(192,68,106,0.35);
+    --hl-shadow: 0 0 18px rgba(192,68,106,0.4), inset 0 0 8px rgba(160,30,80,0.2);
+    --viewer-bg: #150d10;
+    --viewer-vignette: radial-gradient(ellipse at 50% 50%, transparent 50%, rgba(80,10,30,0.45) 100%);
+  }
+
+  /* ── Genre: Horror ── */
+  body.genre-horror {
+    --hl-bg: rgba(120,10,10,0.28);
+    --hl-border: #8b0000;
+    --hl-text: #ffcece;
+    --hl-glow: rgba(180,0,0,0.4);
+    --hl-shadow: 0 0 22px rgba(180,0,0,0.5), inset 0 0 10px rgba(100,0,0,0.3);
+    --viewer-bg: #100808;
+    --viewer-vignette: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(60,0,0,0.6) 100%);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Lato', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transition: background 0.5s ease;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.4;
+  }
+
+  header {
+    width: 100%;
+    max-width: 920px;
+    padding: 36px 24px 16px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.1rem;
+    color: var(--gold2);
+    letter-spacing: -0.5px;
+  }
+
+  .logo span {
+    color: var(--text-dim);
+    font-style: italic;
+    font-size: 1rem;
+    font-weight: 300;
+    margin-left: 8px;
+  }
+
+  .tagline {
+    color: var(--text-dim);
+    font-size: 0.78rem;
+    font-weight: 300;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-left: auto;
+  }
+
+  main {
+    width: 100%;
+    max-width: 920px;
+    padding: 0 24px 60px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* ── Upload Zone ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+  }
+  .upload-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 0%, rgba(201,168,76,0.06) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--gold);
+    background: var(--surface2);
+  }
+  .upload-zone input { display: none; }
+  .upload-icon { font-size: 2.8rem; margin-bottom: 10px; }
+  .upload-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.25rem;
+    color: var(--cream);
+    margin-bottom: 5px;
+  }
+  .upload-sub { color: var(--text-dim); font-size: 0.83rem; font-weight: 300; }
+  .upload-btn {
+    margin-top: 16px;
+    display: inline-block;
+    padding: 10px 28px;
+    background: linear-gradient(135deg, var(--gold), var(--gold2));
+    color: #1a1200;
+    border-radius: 50px;
+    font-weight: 700;
+    font-size: 0.83rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  .upload-btn:hover { opacity: 0.85; }
+
+  /* ── Controls Panel ── */
+  .controls-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    display: none;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .controls-panel.visible { display: flex; }
+
+  .file-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .file-icon { font-size: 1.3rem; }
+  .file-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 1rem;
+    color: var(--cream);
+  }
+  .file-pages {
+    margin-left: auto;
+    font-size: 0.76rem;
+    color: var(--text-dim);
+    background: var(--surface2);
+    padding: 3px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+  }
+
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+
+  .control-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 7px;
+  }
+
+  /* ── Pill Switch (shared for gender + genre) ── */
+  .pill-switch {
+    display: inline-flex;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 50px;
+    padding: 4px;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+  .pill-btn {
+    padding: 7px 18px;
+    border-radius: 50px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .pill-btn.active {
+    background: linear-gradient(135deg, var(--gold), var(--gold2));
+    color: #1a1200;
+  }
+  /* Genre-specific active colours */
+  .pill-btn.active.romance-active {
+    background: linear-gradient(135deg, #c0446a, #e8708a);
+    color: #fff0f5;
+  }
+  .pill-btn.active.horror-active {
+    background: linear-gradient(135deg, #8b0000, #c0392b);
+    color: #ffe0e0;
+  }
+
+  /* ── Voice Select ── */
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 180px;
+  }
+  select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--cream);
+    padding: 9px 12px;
+    font-family: 'Lato', sans-serif;
+    font-size: 0.84rem;
+    cursor: pointer;
+    appearance: none;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  select:hover, select:focus { border-color: var(--gold); }
+
+  /* ── Tone Buttons ── */
+  .tone-row { display: flex; gap: 7px; flex-wrap: wrap; }
+  .tone-btn {
+    padding: 6px 14px;
+    border-radius: 50px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text-dim);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .tone-btn:hover { border-color: var(--gold); color: var(--gold); }
+  .tone-btn.active { background: var(--gold); border-color: var(--gold); color: #1a1200; }
+
+  /* ── Speed ── */
+  .slider-track {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+  }
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    background: transparent;
+    border: none;
+    height: 20px;
+    cursor: pointer;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 15px; height: 15px;
+    border-radius: 50%;
+    background: var(--gold);
+    margin-top: -6px;
+  }
+  .speed-val { min-width: 36px; text-align: right; font-size: 0.82rem; color: var(--gold2); font-weight: 700; }
+  .speed-label { font-size: 0.72rem; color: var(--text-dim); white-space: nowrap; }
+
+  /* ── Progress ── */
+  .progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.76rem;
+    color: var(--text-dim);
+  }
+  .progress-bar-bg {
+    flex: 1;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--gold), var(--gold2));
+    border-radius: 2px;
+    transition: width 0.4s ease;
+    width: 0%;
+  }
+
+  /* ── Playback ── */
+  .divider { height: 1px; background: var(--border); }
+  .playback {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+  .play-btn {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(135deg, var(--gold), var(--gold2));
+    color: #1a1200;
+    font-size: 1.3rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s, opacity 0.15s;
+    box-shadow: 0 4px 18px rgba(201,168,76,0.28);
+  }
+  .play-btn:hover { transform: scale(1.07); }
+  .play-btn:active { transform: scale(0.94); }
+  .ctrl-btn {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 1rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  .ctrl-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.74rem;
+    color: var(--text-dim);
+  }
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s;
+    flex-shrink: 0;
+  }
+  .status-dot.playing { background: var(--green); animation: pulse 1.2s infinite; }
+  .status-dot.paused  { background: var(--gold); }
+  @keyframes pulse {
+    0%,100% { opacity:1; transform:scale(1); }
+    50%      { opacity:0.4; transform:scale(0.65); }
+  }
+  .page-indicator {
+    margin-left: auto;
+    font-size: 0.73rem;
+    background: var(--surface2);
+    padding: 3px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  /* ══ TEXT VIEWER ══════════════════════════════════════════════════════ */
+  .text-viewer {
+    background: var(--viewer-bg, var(--surface));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 30px 36px;
+    display: none;
+    max-height: 500px;
+    overflow-y: auto;
+    scroll-behavior: smooth;
+    position: relative;
+    transition: background 0.5s ease;
+  }
+  .text-viewer.visible { display: block; }
+
+  /* Vignette overlay per genre */
+  .text-viewer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--viewer-vignette, transparent);
+    pointer-events: none;
+    border-radius: var(--radius);
+    transition: background 0.5s ease;
+  }
+
+  .text-viewer::-webkit-scrollbar { width: 3px; }
+  .text-viewer::-webkit-scrollbar-track { background: transparent; }
+  .text-viewer::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Sentence base ── */
+  .sentence {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.08rem;
+    line-height: 2;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 3px 10px;
+    border-radius: 6px;
+    margin: 1px -10px;
+    transition: color 0.25s, background 0.25s, border-left-color 0.25s, text-shadow 0.3s, box-shadow 0.3s;
+    display: inline;
+    border-left: 3px solid transparent;
+  }
+  .sentence:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+
+  /* ── Active highlight — uses genre vars ── */
+  .sentence.active {
+    color: var(--hl-text) !important;
+    background: var(--hl-bg) !important;
+    border-left-color: var(--hl-border) !important;
+    box-shadow: var(--hl-shadow, none);
+    text-shadow: 0 0 12px var(--hl-glow, transparent);
+  }
+
+  /* Horror: dim non-active sentences more heavily */
+  body.genre-horror .sentence:not(.active) { color: #4a4040; }
+  body.genre-horror .sentence.active {
+    letter-spacing: 0.01em;
+    font-style: italic;
+  }
+
+  /* Dark Romance: non-active slightly warmer */
+  body.genre-romance .sentence:not(.active) { color: #6a5560; }
+  body.genre-romance .sentence.active { font-style: italic; }
+
+  /* Genre badge shown in viewer */
+  .genre-badge {
+    display: none;
+    position: absolute;
+    top: 12px;
+    right: 18px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 20px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  body.genre-romance .genre-badge.romance { display: block; background: rgba(192,68,106,0.25); color: #e8708a; border: 1px solid rgba(192,68,106,0.4); }
+  body.genre-horror  .genre-badge.horror  { display: block; background: rgba(139,0,0,0.3); color: #c0392b; border: 1px solid rgba(139,0,0,0.5); }
+
+  @media (max-width: 600px) {
+    .logo { font-size: 1.55rem; }
+    .tagline { display: none; }
+    .text-viewer { padding: 18px 16px; }
+    .sentence { font-size: 0.95rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">PageTurner <span>read aloud</span></div>
+  <div class="tagline">Free · Private · No Account</div>
+</header>
+
+<main>
+
+  <!-- Upload Zone -->
+  <div class="upload-zone" id="uploadZone">
+    <input type="file" id="fileInput" accept=".pdf"/>
+    <div class="upload-icon">📖</div>
+    <div class="upload-title">Drop your PDF here</div>
+    <div class="upload-sub">Your file never leaves your device — 100% private</div>
+    <div class="upload-btn" onclick="document.getElementById('fileInput').click()">Choose PDF</div>
+  </div>
+
+  <!-- Controls Panel -->
+  <div class="controls-panel" id="controlsPanel">
+
+    <div class="file-info">
+      <span class="file-icon">📄</span>
+      <span class="file-name" id="fileName">—</span>
+      <span class="file-pages" id="filePages">— pages</span>
+    </div>
+
+    <!-- Row 1: Gender + Genre -->
+    <div class="row" style="align-items:flex-start; gap:24px;">
+
+      <div>
+        <div class="control-label">Voice Gender</div>
+        <div class="pill-switch">
+          <button class="pill-btn active" id="btnFemale" onclick="setGender('female')">♀ Female</button>
+          <button class="pill-btn" id="btnMale" onclick="setGender('male')">♂ Male</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="control-label">Reading Mode</div>
+        <div class="pill-switch">
+          <button class="pill-btn active" id="genreClassic" onclick="setGenre(this,'classic')">📜 Classic</button>
+          <button class="pill-btn" id="genreRomance" onclick="setGenre(this,'romance')">🌹 Dark Romance</button>
+          <button class="pill-btn" id="genreHorror" onclick="setGenre(this,'horror')">🩸 Horror</button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Row 2: Voice dropdown -->
+    <div class="row">
+      <div class="control-group">
+        <div class="control-label">Voice</div>
+        <select id="voiceSelect" onchange="onVoiceChange()"></select>
+      </div>
+    </div>
+
+    <!-- Tone -->
+    <div>
+      <div class="control-label">Tone / Style</div>
+      <div class="tone-row" id="toneRow">
+        <button class="tone-btn active" onclick="setTone(this,'normal')">🎙️ Normal</button>
+        <button class="tone-btn" onclick="setTone(this,'calm')">🌿 Calm</button>
+        <button class="tone-btn" onclick="setTone(this,'dramatic')">🎭 Dramatic</button>
+        <button class="tone-btn" onclick="setTone(this,'storyteller')">📚 Storyteller</button>
+        <button class="tone-btn" onclick="setTone(this,'news')">📰 News</button>
+        <button class="tone-btn" onclick="setTone(this,'whisper')">🤫 Whisper</button>
+      </div>
+    </div>
+
+    <!-- Speed -->
+    <div>
+      <div class="control-label">Reading Speed</div>
+      <div class="slider-track">
+        <span class="speed-label">0.5×</span>
+        <input type="range" id="speedSlider" min="0.5" max="2" step="0.1" value="1" oninput="onSpeedChange(this.value)"/>
+        <span class="speed-label">2×</span>
+        <span class="speed-val" id="speedVal">1.0×</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- Progress -->
+    <div class="progress-wrap">
+      <span id="sentIdx">0</span>/<span id="sentTotal">0</span>
+      <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressFill"></div></div>
+      <span id="pct">0%</span>
+    </div>
+
+    <!-- Playback -->
+    <div class="playback">
+      <button class="ctrl-btn" title="Restart" onclick="restart()">⏮</button>
+      <button class="ctrl-btn" title="Previous" onclick="prevSentence()">⏪</button>
+      <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+      <button class="ctrl-btn" title="Next" onclick="nextSentence()">⏩</button>
+      <button class="ctrl-btn" title="Stop" onclick="stopReading()">⏹</button>
+    </div>
+
+    <!-- Status -->
+    <div class="status-bar">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Ready to read</span>
+      <span class="page-indicator" id="pageIndicator">Page — / —</span>
+    </div>
+
+  </div>
+
+  <!-- Text Viewer -->
+  <div class="text-viewer" id="textViewer">
+    <div class="genre-badge romance">🌹 Dark Romance</div>
+    <div class="genre-badge horror">🩸 Horror</div>
+  </div>
+
+</main>
+
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  // ─── State ───────────────────────────────────────────────────────────
+  let sentences = [], sentencePages = [];
+  let currentIndex = 0, isPlaying = false;
+  let voices = [], selectedGender = 'female';
+  let totalPages = 0, currentTone = 'normal', currentSpeed = 1.0;
+  let currentGenre = 'classic';
+
+  const toneSettings = {
+    normal:      { rate: 1.0,  pitch: 1.0,  volumeMod: 1.0 },
+    calm:        { rate: 0.85, pitch: 0.92, volumeMod: 0.9 },
+    dramatic:    { rate: 0.92, pitch: 1.15, volumeMod: 1.0 },
+    storyteller: { rate: 0.95, pitch: 1.05, volumeMod: 1.0 },
+    news:        { rate: 1.1,  pitch: 0.97, volumeMod: 1.0 },
+    whisper:     { rate: 0.88, pitch: 1.2,  volumeMod: 0.6 },
+  };
+
+  // ─── Genre ───────────────────────────────────────────────────────────
+  function setGenre(btn, genre) {
+    currentGenre = genre;
+    document.querySelectorAll('[id^=genre]').forEach(b => {
+      b.classList.remove('active','romance-active','horror-active');
+    });
+    btn.classList.add('active');
+    if (genre === 'romance') btn.classList.add('romance-active');
+    if (genre === 'horror')  btn.classList.add('horror-active');
+
+    document.body.classList.remove('genre-romance','genre-horror');
+    if (genre === 'romance') document.body.classList.add('genre-romance');
+    if (genre === 'horror')  document.body.classList.add('genre-horror');
+
+    // Update viewer bg from CSS var
+    const viewer = document.getElementById('textViewer');
+    viewer.style.background = '';  // let CSS handle it
+  }
+
+  // ─── Voices ──────────────────────────────────────────────────────────
+  function loadVoices() {
+    voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'));
+    populateVoiceSelect();
+  }
+  speechSynthesis.onvoiceschanged = loadVoices;
+  loadVoices();
+
+  function getGenderedVoices(gender) {
+    const femaleK = ['female','woman','girl','zira','hazel','susan','karen','samantha','victoria','moira','veena','fiona','aria','jenny','michelle','monica'];
+    const maleK   = ['male','man','guy','david','mark','james','daniel','alex','george','rishi','lee','guy','eric','brian','andrew','roger'];
+    const kw = gender === 'female' ? femaleK : maleK;
+    const f = voices.filter(v => kw.some(k => v.name.toLowerCase().includes(k)));
+    return f.length ? f : voices;
+  }
+
+  function populateVoiceSelect() {
+    const sel = document.getElementById('voiceSelect');
+    const gv = getGenderedVoices(selectedGender);
+    sel.innerHTML = '';
+    gv.forEach((v, i) => {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = v.name.replace('Microsoft ','').replace(' - English (United States)','').replace(' Online (Natural)','');
+      sel.appendChild(opt);
+    });
+  }
+
+  function getSelectedVoice() {
+    const gv = getGenderedVoices(selectedGender);
+    return gv[parseInt(document.getElementById('voiceSelect').value)||0] || voices[0];
+  }
+
+  function setGender(g) {
+    selectedGender = g;
+    document.getElementById('btnFemale').classList.toggle('active', g==='female');
+    document.getElementById('btnMale').classList.toggle('active', g==='male');
+    const was = isPlaying; stopReading();
+    populateVoiceSelect();
+    if (was) speak(currentIndex);
+  }
+
+  function onVoiceChange() {
+    const was = isPlaying; stopReading();
+    if (was) speak(currentIndex);
+  }
+
+  // ─── Tone ─────────────────────────────────────────────────────────────
+  function setTone(btn, tone) {
+    document.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTone = tone;
+    const was = isPlaying; stopReading();
+    if (was) speak(currentIndex);
+  }
+
+  // ─── Speed ────────────────────────────────────────────────────────────
+  function onSpeedChange(val) {
+    currentSpeed = parseFloat(val);
+    document.getElementById('speedVal').textContent = currentSpeed.toFixed(1) + '×';
+  }
+
+  // ─── Upload ───────────────────────────────────────────────────────────
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type === 'application/pdf') loadPDF(f);
+  });
+  document.getElementById('fileInput').addEventListener('change', e => {
+    if (e.target.files[0]) loadPDF(e.target.files[0]);
+  });
+  zone.addEventListener('click', e => {
+    if (!e.target.classList.contains('upload-btn')) document.getElementById('fileInput').click();
+  });
+
+  // ─── PDF Loading ──────────────────────────────────────────────────────
+  async function loadPDF(file) {
+    document.getElementById('fileName').textContent = file.name;
+    setStatus('loading', 'Extracting text…');
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    totalPages = pdf.numPages;
+    document.getElementById('filePages').textContent = totalPages + ' pages';
+    sentences = []; sentencePages = [];
+    for (let p = 1; p <= totalPages; p++) {
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const txt = content.items.map(i => i.str).join(' ').replace(/\s+/g,' ').trim();
+      splitSentences(txt).forEach(s => { sentences.push(s); sentencePages.push(p); });
+    }
+    const pairs = sentences.map((s,i)=>[s,sentencePages[i]]).filter(([s])=>s.trim().length>3);
+    sentences = pairs.map(p=>p[0]);
+    sentencePages = pairs.map(p=>p[1]);
+    renderTextViewer();
+    document.getElementById('controlsPanel').classList.add('visible');
+    document.getElementById('textViewer').classList.add('visible');
+    document.getElementById('sentTotal').textContent = sentences.length;
+    currentIndex = 0; updateProgress();
+    setStatus('ready', 'Ready · ' + sentences.length + ' sentences');
+  }
+
+  function splitSentences(text) {
+    return text.match(/[^.!?…]+(?:[.!?…]+["']?(?:\s|$)|$)/g)?.map(s=>s.trim()).filter(s=>s.length>2) || [text];
+  }
+
+  // ─── Viewer ───────────────────────────────────────────────────────────
+  function renderTextViewer() {
+    const viewer = document.getElementById('textViewer');
+    // keep badges, clear old sentences
+    const badges = viewer.querySelectorAll('.genre-badge');
+    viewer.innerHTML = '';
+    badges.forEach(b => viewer.appendChild(b));
+    sentences.forEach((s, i) => {
+      const span = document.createElement('span');
+      span.className = 'sentence';
+      span.textContent = ' ' + s + ' ';
+      span.dataset.idx = i;
+      span.onclick = () => jumpTo(i);
+      viewer.appendChild(span);
+    });
+  }
+
+  function highlightSentence(idx) {
+    document.querySelectorAll('.sentence').forEach((el,i) => el.classList.toggle('active', i===idx));
+    const active = document.querySelector('.sentence.active');
+    if (active) active.scrollIntoView({ behavior:'smooth', block:'center' });
+  }
+
+  // ─── Playback ─────────────────────────────────────────────────────────
+  function speak(idx) {
+    if (idx >= sentences.length) { stopReading(); setStatus('ready','✓ Finished reading'); return; }
+    currentIndex = idx;
+    speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(sentences[idx]);
+    const tone = toneSettings[currentTone];
+    utter.voice = getSelectedVoice();
+    utter.rate   = currentSpeed * tone.rate;
+    utter.pitch  = tone.pitch;
+    utter.volume = tone.volumeMod;
+    utter.onstart = () => { highlightSentence(idx); updateProgress(); setStatus('playing','Reading…'); };
+    utter.onend   = () => { if (isPlaying) speak(idx+1); };
+    utter.onerror = () => { if (isPlaying) speak(idx+1); };
+    speechSynthesis.speak(utter);
+    isPlaying = true;
+    document.getElementById('playBtn').textContent = '⏸';
+    document.getElementById('statusDot').className = 'status-dot playing';
+  }
+
+  function togglePlay() {
+    if (!sentences.length) return;
+    if (isPlaying) {
+      speechSynthesis.pause(); isPlaying = false;
+      document.getElementById('playBtn').textContent = '▶';
+      document.getElementById('statusDot').className = 'status-dot paused';
+      setStatus('paused','Paused');
+    } else {
+      if (speechSynthesis.paused) {
+        speechSynthesis.resume(); isPlaying = true;
+        document.getElementById('playBtn').textContent = '⏸';
+        document.getElementById('statusDot').className = 'status-dot playing';
+        setStatus('playing','Reading…');
+      } else { speak(currentIndex); }
+    }
+  }
+
+  function stopReading() {
+    speechSynthesis.cancel(); isPlaying = false;
+    document.getElementById('playBtn').textContent = '▶';
+    document.getElementById('statusDot').className = 'status-dot';
+    setStatus('ready','Stopped');
+  }
+
+  function prevSentence() {
+    const was = isPlaying; speechSynthesis.cancel(); isPlaying = false;
+    const n = Math.max(0, currentIndex-1);
+    if (was) speak(n); else { currentIndex=n; highlightSentence(n); updateProgress(); }
+  }
+  function nextSentence() {
+    const was = isPlaying; speechSynthesis.cancel(); isPlaying = false;
+    const n = Math.min(sentences.length-1, currentIndex+1);
+    if (was) speak(n); else { currentIndex=n; highlightSentence(n); updateProgress(); }
+  }
+  function restart() {
+    stopReading(); currentIndex=0; highlightSentence(0); updateProgress(); setStatus('ready','Restarted');
+  }
+  function jumpTo(idx) {
+    const was = isPlaying; stopReading();
+    currentIndex=idx; highlightSentence(idx); updateProgress();
+    if (was) speak(idx);
+  }
+
+  // ─── UI ───────────────────────────────────────────────────────────────
+  function updateProgress() {
+    const total = sentences.length;
+    const pct = total ? Math.round((currentIndex/total)*100) : 0;
+    document.getElementById('sentIdx').textContent = currentIndex+1;
+    document.getElementById('sentTotal').textContent = total;
+    document.getElementById('progressFill').style.width = pct+'%';
+    document.getElementById('pct').textContent = pct+'%';
+    const pg = sentencePages[currentIndex];
+    if (pg) document.getElementById('pageIndicator').textContent = `Page ${pg} / ${totalPages}`;
+  }
+  function setStatus(state, msg) {
+    document.getElementById('statusText').textContent = msg;
+    const cls = state==='playing' ? ' playing' : state==='paused' ? ' paused' : '';
+    document.getElementById('statusDot').className = 'status-dot' + cls;
+  }
+</script>
+</body>
+</html>
